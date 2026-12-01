@@ -1,0 +1,50 @@
+NEXORA — GUIDE DE DEMARRAGE
+===========================
+
+1. PREREQUIS
+- Installer Node.js version 20 ou plus recente.
+- Avoir une connexion Internet lors de la premiere installation des dependances.
+
+2. DEMARRER SUR WINDOWS
+- Extraire integralement le ZIP.
+- Ouvrir le dossier NEXORA.
+- Double-cliquer sur DEMARRER.bat.
+- Attendre l'installation npm si c'est le premier lancement.
+- Ouvrir http://localhost:3000 dans le navigateur.
+
+3. DEMARRER MANUELLEMENT
+Dans un terminal ouvert dans le dossier du projet :
+  npm install
+  npm run dev
+
+4. COMPTES DE DEMONSTRATION
+Mot de passe commun : Nexora123!
+
+Administrateur : admin@nexora.demo
+Fournisseur   : fournisseur@nexora.demo
+Vendeur       : vendeur@nexora.demo
+Client        : client@nexora.demo
+Livreur       : livreur@nexora.demo
+Affilie       : affilie@nexora.demo
+
+Les comptes partenaires supplémentaires sont disponibles dans les listes administrateur.
+
+5. FONCTIONNALITES INCLUSES
+- Page d'accueil publique, marketplace et fiches produits.
+- Inscription et connexion simulées avec redirection par rôle.
+- Espaces séparés pour les six rôles et leurs pages.
+- Catalogue fournisseur et importation après confirmation de paiement simulé.
+- Boutique vendeur, panier, commande et paiement simulé.
+- Missions de livraison et mise à jour de statuts.
+- Sites d'affiliation avec accès après confirmation du paiement simulé.
+- Génération et copie des liens affiliés.
+- Gestion des utilisateurs et statuts côté administration.
+- Recherche, filtres, tableaux, notifications et stockage LocalStorage.
+- Interfaces responsive desktop, tablette et mobile.
+
+6. LIMITES IMPORTANTES
+Il s'agit d'un frontend de démonstration. L'authentification, les paiements,
+les commandes, les commissions et les livraisons ne sont pas connectés à des
+services réels. Les données sont stockées dans le navigateur. Ne pas utiliser
+ce projet tel quel en production sans backend, sécurité serveur, base de données,
+contrôle d'accès réel et intégration de paiement.
