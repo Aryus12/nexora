@@ -1,5 +1,5 @@
 "use client";
-import { demoUsers, products, sites, roles, Role, Product, Order, OrderStatus, Shop, EscrowAccount, Distribution, Dispute, EscrowStatus, PayoutMethod, DistributionStatus, AffiliateSite, AffiliateSiteProduct, AffiliateSiteAccess, AffiliateLink, AffiliateClick, AffiliateConversion, AffiliateCommission, AffiliateAccessPayment } from "./data";
+import { demoUsers, products, sites, roles, Role, Product, Order, OrderStatus, Shop, EscrowAccount, Distribution, Dispute, EscrowStatus, PayoutMethod, DistributionStatus, AffiliateSite, AffiliateSiteProduct, AffiliateSiteAccess, AffiliateLink, AffiliateClick, AffiliateConversion, AffiliateCommission, AffiliateAccessPayment, Message, Conversation, MessageType, MessageStatus } from "./data";
 const KEY = "nexora-demo-v1";
 export interface ImportedProduct {
   productId: string;
@@ -38,6 +38,8 @@ export type State = {
   affiliateConversions: AffiliateConversion[];
   affiliateCommissions: AffiliateCommission[];
   affiliateAccessPayments: AffiliateAccessPayment[];
+  messages: Message[];
+  conversations: Conversation[];
 };
 export const initialState: State = {
   users: [
@@ -207,6 +209,7 @@ export const initialState: State = {
     const supplierAmount = product.cost * ((i % 3) + 1);
     const sellerAmount = (product.price - product.cost) * ((i % 3) + 1);
     const deliveryFee = 1500;
+    const deliveryDriverAmount = Math.round(deliveryFee * 0.8);
     const nexoraCommission = Math.round(totalAmount * 0.05);
     return {
       orderId: `NX-${2026000 + i}`,
@@ -216,9 +219,12 @@ export const initialState: State = {
       sellerName: ["Nexora Store", "Urban Market", "Maison Élégante"][i % 3],
       supplierId: product.supplierId || "FOU-001",
       supplierName: product.supplier,
+      deliveryDriverId: `LIV-${(i % 7) + 2}`,
+      deliveryDriverName: ["David T.", "Kofi A.", "Amadou B.", "Yao K.", "Felix M.", "Emmanuel D.", "Christian N."][i % 7],
       totalAmount,
       supplierAmount,
       sellerAmount,
+      deliveryDriverAmount,
       nexoraCommission,
       deliveryFee,
       status: [
@@ -233,17 +239,25 @@ export const initialState: State = {
       releaseDate: i > 10 ? new Date(2026, 10, 8 + i).toISOString() : undefined,
     };
   }),
-  distributions: Array.from({ length: 12 }, (_, i) => {
+  distributions: Array.from({ length: 15 }, (_, i) => {
     const methods: PayoutMethod[] = ["mobile_money", "wave", "moov_money", "orange_money", "flooz", "virement_bancaire"];
     const statuses: DistributionStatus[] = ["en_attente", "en_cours", "termine", "echoue"];
+    const types = ["fournisseur", "vendeur", "livreur"] as const;
+    const type = types[i % 3];
     return {
       id: `DIST-${1000 + i}`,
       orderId: `NX-${2026000 + (i % 15)}`,
-      beneficiaryId: i % 2 === 0 ? `FOU-${(i % 5) + 1}` : `VEN-${(i % 14) + 2}`,
-      beneficiaryName: i % 2 === 0
+      beneficiaryId: type === "fournisseur"
+        ? `FOU-${(i % 5) + 1}`
+        : type === "vendeur"
+        ? `VEN-${(i % 14) + 2}`
+        : `LIV-${(i % 7) + 2}`,
+      beneficiaryName: type === "fournisseur"
         ? ["Global Tech Supply", "Moda Distribution", "Home&Co"][i % 3]
-        : ["Nexora Store", "Urban Market", "Maison Élégante"][i % 3],
-      beneficiaryType: i % 2 === 0 ? ("fournisseur" as const) : ("vendeur" as const),
+        : type === "vendeur"
+        ? ["Nexora Store", "Urban Market", "Maison Élégante"][i % 3]
+        : ["David T.", "Kofi A.", "Amadou B."][i % 3],
+      beneficiaryType: type,
       amount: 10000 + (i * 5000),
       method: methods[i % methods.length],
       accountDetails: "+229 90 00 00 00",
@@ -435,6 +449,323 @@ export const initialState: State = {
       confirmedAt: new Date(2026, 1, 1).toISOString(),
     },
   ],
+  messages: [
+    // Conversation 1: Client → Vendeur (commande)
+    {
+      id: "MSG-1001",
+      conversationId: "CONV-1",
+      senderId: "USR-4",
+      senderName: "Client Démo",
+      senderRole: "client",
+      receiverId: "USR-3",
+      receiverName: "Vendeur Démo",
+      receiverRole: "vendeur",
+      content: "Bonjour, je souhaite commander la Montre connectée Active Pro. Est-elle disponible ?",
+      type: "order_request",
+      status: "read",
+      orderId: "NX-2026001",
+      createdAt: new Date(2026, 11, 20, 10, 30).toISOString(),
+      readAt: new Date(2026, 11, 20, 10, 35).toISOString(),
+    },
+    // Vendeur → Client (réponse)
+    {
+      id: "MSG-1002",
+      conversationId: "CONV-1",
+      senderId: "USR-3",
+      senderName: "Vendeur Démo",
+      senderRole: "vendeur",
+      receiverId: "USR-4",
+      receiverName: "Client Démo",
+      receiverRole: "client",
+      content: "Bonjour ! Oui, la montre est disponible. Votre commande a été confirmée. Nous traitons votre demande auprès du fournisseur.",
+      type: "order_confirmation",
+      status: "read",
+      orderId: "NX-2026001",
+      createdAt: new Date(2026, 11, 20, 10, 35).toISOString(),
+      readAt: new Date(2026, 11, 20, 10, 40).toISOString(),
+    },
+    // Conversation 2: Vendeur → Fournisseur (commande fournisseur)
+    {
+      id: "MSG-1003",
+      conversationId: "CONV-2",
+      senderId: "USR-3",
+      senderName: "Vendeur Démo",
+      senderRole: "vendeur",
+      receiverId: "USR-2",
+      receiverName: "Fournisseur Démo",
+      receiverRole: "fournisseur",
+      content: "Bonjour, nouvelle commande à traiter pour le client : 1x Montre connectée Active Pro (PRD-001). Veuillez préparer les produits.",
+      type: "order_request",
+      status: "read",
+      orderId: "NX-2026001",
+      createdAt: new Date(2026, 11, 20, 10, 40).toISOString(),
+      readAt: new Date(2026, 11, 20, 11, 0).toISOString(),
+    },
+    // Fournisseur → Vendeur (confirmation)
+    {
+      id: "MSG-1004",
+      conversationId: "CONV-2",
+      senderId: "USR-2",
+      senderName: "Fournisseur Démo",
+      senderRole: "fournisseur",
+      receiverId: "USR-3",
+      receiverName: "Vendeur Démo",
+      receiverRole: "vendeur",
+      content: "Commande reçue et en préparation. Le colis sera prêt demain.",
+      type: "text",
+      status: "read",
+      orderId: "NX-2026001",
+      createdAt: new Date(2026, 11, 20, 11, 0).toISOString(),
+      readAt: new Date(2026, 11, 20, 11, 5).toISOString(),
+    },
+    // Conversation 3: Vendeur → Livreur (demande livraison)
+    {
+      id: "MSG-1005",
+      conversationId: "CONV-3",
+      senderId: "USR-3",
+      senderName: "Vendeur Démo",
+      senderRole: "vendeur",
+      receiverId: "USR-5",
+      receiverName: "Livreur Démo",
+      receiverRole: "livreur",
+      content: "Bonjour, le colis pour la commande NX-2026001 est prêt. Pouvez-vous l'accepter pour la livraison ?",
+      type: "delivery_request",
+      status: "read",
+      orderId: "NX-2026001",
+      createdAt: new Date(2026, 11, 21, 9, 0).toISOString(),
+      readAt: new Date(2026, 11, 21, 9, 15).toISOString(),
+    },
+    // Livreur → Vendeur (acceptation)
+    {
+      id: "MSG-1006",
+      conversationId: "CONV-3",
+      senderId: "USR-5",
+      senderName: "Livreur Démo",
+      senderRole: "livreur",
+      receiverId: "USR-3",
+      receiverName: "Vendeur Démo",
+      receiverRole: "vendeur",
+      content: "Mission acceptée. Je viens récupérer le colis.",
+      type: "text",
+      status: "read",
+      orderId: "NX-2026001",
+      createdAt: new Date(2026, 11, 21, 9, 15).toISOString(),
+      readAt: new Date(2026, 11, 21, 9, 20).toISOString(),
+    },
+    // Conversation 4: Livreur → Client (notification arrivée)
+    {
+      id: "MSG-1007",
+      conversationId: "CONV-4",
+      senderId: "USR-5",
+      senderName: "Livreur Démo",
+      senderRole: "livreur",
+      receiverId: "USR-4",
+      receiverName: "Client Démo",
+      receiverRole: "client",
+      content: "Bonjour, je suis livreur pour votre commande NX-2026001. Je suis arrivé à votre adresse. Le colis est prêt pour la récupération.",
+      type: "delivery_confirmation",
+      status: "read",
+      orderId: "NX-2026001",
+      createdAt: new Date(2026, 11, 21, 14, 0).toISOString(),
+      readAt: new Date(2026, 11, 21, 14, 5).toISOString(),
+    },
+    // Livreur → Client (demande localisation)
+    {
+      id: "MSG-1008",
+      conversationId: "CONV-4",
+      senderId: "USR-5",
+      senderName: "Livreur Démo",
+      senderRole: "livreur",
+      receiverId: "USR-4",
+      receiverName: "Client Démo",
+      receiverRole: "client",
+      content: "Veuillez me donner votre localisation exacte pour la livraison.",
+      type: "location_request",
+      status: "read",
+      orderId: "NX-2026001",
+      createdAt: new Date(2026, 11, 21, 14, 5).toISOString(),
+      readAt: new Date(2026, 11, 21, 14, 10).toISOString(),
+    },
+    // Client → Livreur (localisation)
+    {
+      id: "MSG-1009",
+      conversationId: "CONV-4",
+      senderId: "USR-4",
+      senderName: "Client Démo",
+      senderRole: "client",
+      receiverId: "USR-5",
+      receiverName: "Livreur Démo",
+      receiverRole: "livreur",
+      content: "Je suis au quartier Cadjèhoun, près du marché. Maison bleue avec portail blanc.",
+      type: "location_request",
+      status: "read",
+      orderId: "NX-2026001",
+      location: { lat: 6.4934, lng: 2.6173, address: "Quartier Cadjèhoun, Cotonou - Maison bleue près du marché" },
+      createdAt: new Date(2026, 11, 21, 14, 10).toISOString(),
+      readAt: new Date(2026, 11, 21, 14, 15).toISOString(),
+    },
+    // Livreur → Client (confirmation)
+    {
+      id: "MSG-1010",
+      conversationId: "CONV-4",
+      senderId: "USR-5",
+      senderName: "Livreur Démo",
+      senderRole: "livreur",
+      receiverId: "USR-4",
+      receiverName: "Client Démo",
+      receiverRole: "client",
+      content: "Merci ! J'arrive dans 2 minutes.",
+      type: "text",
+      status: "read",
+      orderId: "NX-2026001",
+      createdAt: new Date(2026, 11, 21, 14, 15).toISOString(),
+      readAt: new Date(2026, 11, 21, 14, 20).toISOString(),
+    },
+    // Client → Livreur (récupération)
+    {
+      id: "MSG-1011",
+      conversationId: "CONV-4",
+      senderId: "USR-4",
+      senderName: "Client Démo",
+      senderRole: "client",
+      receiverId: "USR-5",
+      receiverName: "Livreur Démo",
+      receiverRole: "livreur",
+      content: "J'arrive ! Je viens chercher le colis.",
+      type: "text",
+      status: "read",
+      orderId: "NX-2026001",
+      createdAt: new Date(2026, 11, 21, 14, 20).toISOString(),
+      readAt: new Date(2026, 11, 21, 14, 25).toISOString(),
+    },
+    // Livreur → Client (livraison terminée)
+    {
+      id: "MSG-1012",
+      conversationId: "CONV-4",
+      senderId: "USR-5",
+      senderName: "Livreur Démo",
+      senderRole: "livreur",
+      receiverId: "USR-4",
+      receiverName: "Client Démo",
+      receiverRole: "client",
+      content: "Livraison terminée avec succès. Merci pour votre confiance !",
+      type: "delivery_confirmation",
+      status: "read",
+      orderId: "NX-2026001",
+      createdAt: new Date(2026, 11, 21, 14, 25).toISOString(),
+      readAt: new Date(2026, 11, 21, 14, 30).toISOString(),
+    },
+  ],
+  conversations: [
+    {
+      id: "CONV-1",
+      participants: [
+        { id: "USR-4", name: "Client Démo", role: "client" },
+        { id: "USR-3", name: "Vendeur Démo", role: "vendeur" },
+      ],
+      orderId: "NX-2026001",
+      lastMessage: {
+        id: "MSG-1002",
+        conversationId: "CONV-1",
+        senderId: "USR-3",
+        senderName: "Vendeur Démo",
+        senderRole: "vendeur",
+        receiverId: "USR-4",
+        receiverName: "Client Démo",
+        receiverRole: "client",
+        content: "Bonjour ! Oui, la montre est disponible. Votre commande a été confirmée. Nous traitons votre demande auprès du fournisseur.",
+        type: "order_confirmation",
+        status: "read",
+        orderId: "NX-2026001",
+        createdAt: new Date(2026, 11, 20, 10, 35).toISOString(),
+        readAt: new Date(2026, 11, 20, 10, 40).toISOString(),
+      },
+      unreadCount: 0,
+      createdAt: new Date(2026, 11, 20, 10, 30).toISOString(),
+      updatedAt: new Date(2026, 11, 20, 10, 40).toISOString(),
+    },
+    {
+      id: "CONV-2",
+      participants: [
+        { id: "USR-3", name: "Vendeur Démo", role: "vendeur" },
+        { id: "USR-2", name: "Fournisseur Démo", role: "fournisseur" },
+      ],
+      orderId: "NX-2026001",
+      lastMessage: {
+        id: "MSG-1004",
+        conversationId: "CONV-2",
+        senderId: "USR-2",
+        senderName: "Fournisseur Démo",
+        senderRole: "fournisseur",
+        receiverId: "USR-3",
+        receiverName: "Vendeur Démo",
+        receiverRole: "vendeur",
+        content: "Commande reçue et en préparation. Le colis sera prêt demain.",
+        type: "text",
+        status: "read",
+        orderId: "NX-2026001",
+        createdAt: new Date(2026, 11, 20, 11, 0).toISOString(),
+        readAt: new Date(2026, 11, 20, 11, 5).toISOString(),
+      },
+      unreadCount: 0,
+      createdAt: new Date(2026, 11, 20, 10, 40).toISOString(),
+      updatedAt: new Date(2026, 11, 20, 11, 5).toISOString(),
+    },
+    {
+      id: "CONV-3",
+      participants: [
+        { id: "USR-3", name: "Vendeur Démo", role: "vendeur" },
+        { id: "USR-5", name: "Livreur Démo", role: "livreur" },
+      ],
+      orderId: "NX-2026001",
+      lastMessage: {
+        id: "MSG-1006",
+        conversationId: "CONV-3",
+        senderId: "USR-5",
+        senderName: "Livreur Démo",
+        senderRole: "livreur",
+        receiverId: "USR-3",
+        receiverName: "Vendeur Démo",
+        receiverRole: "vendeur",
+        content: "Mission acceptée. Je viens récupérer le colis.",
+        type: "text",
+        status: "read",
+        orderId: "NX-2026001",
+        createdAt: new Date(2026, 11, 21, 9, 15).toISOString(),
+        readAt: new Date(2026, 11, 21, 9, 20).toISOString(),
+      },
+      unreadCount: 0,
+      createdAt: new Date(2026, 11, 21, 9, 0).toISOString(),
+      updatedAt: new Date(2026, 11, 21, 9, 20).toISOString(),
+    },
+    {
+      id: "CONV-4",
+      participants: [
+        { id: "USR-5", name: "Livreur Démo", role: "livreur" },
+        { id: "USR-4", name: "Client Démo", role: "client" },
+      ],
+      orderId: "NX-2026001",
+      lastMessage: {
+        id: "MSG-1012",
+        conversationId: "CONV-4",
+        senderId: "USR-5",
+        senderName: "Livreur Démo",
+        senderRole: "livreur",
+        receiverId: "USR-4",
+        receiverName: "Client Démo",
+        receiverRole: "client",
+        content: "Livraison terminée avec succès. Merci pour votre confiance !",
+        type: "delivery_confirmation",
+        status: "read",
+        orderId: "NX-2026001",
+        createdAt: new Date(2026, 11, 21, 14, 25).toISOString(),
+        readAt: new Date(2026, 11, 21, 14, 30).toISOString(),
+      },
+      unreadCount: 0,
+      createdAt: new Date(2026, 11, 21, 14, 0).toISOString(),
+      updatedAt: new Date(2026, 11, 21, 14, 30).toISOString(),
+    },
+  ],
   shops: [
     {
       id: "SHOP-001",
@@ -489,6 +820,8 @@ export function readState(): State {
       affiliateConversions: parsed.affiliateConversions || [],
       affiliateCommissions: parsed.affiliateCommissions || [],
       affiliateAccessPayments: parsed.affiliateAccessPayments || [],
+      messages: parsed.messages || [],
+      conversations: parsed.conversations || [],
     };
   } catch {
     return initialState;

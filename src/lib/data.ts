@@ -110,9 +110,12 @@ export interface EscrowAccount {
   sellerName: string;
   supplierId: string;
   supplierName: string;
+  deliveryDriverId?: string;
+  deliveryDriverName?: string;
   totalAmount: number;
   supplierAmount: number;
   sellerAmount: number;
+  deliveryDriverAmount?: number;
   nexoraCommission: number;
   deliveryFee: number;
   status: EscrowStatus;
@@ -127,7 +130,7 @@ export interface Distribution {
   orderId: string;
   beneficiaryId: string;
   beneficiaryName: string;
-  beneficiaryType: "fournisseur" | "vendeur";
+  beneficiaryType: "fournisseur" | "vendeur" | "livreur";
   amount: number;
   method: PayoutMethod;
   accountDetails: string;
@@ -141,7 +144,7 @@ export interface Distribution {
 }
 export interface DistributionRequest {
   orderId: string;
-  beneficiaryType: "fournisseur" | "vendeur";
+  beneficiaryType: "fournisseur" | "vendeur" | "livreur";
   amount: number;
   method: PayoutMethod;
   accountDetails: string;
@@ -170,6 +173,7 @@ export interface FinancialSummary {
   totalAvailable: number;
   totalPaidToSuppliers: number;
   totalPaidToSellers: number;
+  totalPaidToDeliveryDrivers: number;
   totalNexoraCommission: number;
   pendingDistributions: number;
   completedDistributions: number;
@@ -179,7 +183,7 @@ export interface FinancialSummary {
 export interface PayoutBalance {
   beneficiaryId: string;
   beneficiaryName: string;
-  beneficiaryType: "fournisseur" | "vendeur";
+  beneficiaryType: "fournisseur" | "vendeur" | "livreur";
   totalDue: number;
   totalPaid: number;
   remainingBalance: number;
@@ -587,6 +591,7 @@ export const nav: Record<Role, { label: string; items: [string, string][] }> = {
       ["Vue d’ensemble", "dashboard"],
       ["Distribution des gains", "distribution-gains"],
       ["Affiliation", "affiliation"],
+      ["Messages", "messages"],
       ["Utilisateurs", "utilisateurs"],
       ["Fournisseurs", "fournisseurs"],
       ["Vendeurs", "vendeurs"],
@@ -608,6 +613,7 @@ export const nav: Record<Role, { label: string; items: [string, string][] }> = {
       ["Vue d’ensemble", "dashboard"],
       ["Mes produits", "produits"],
       ["Commandes reçues", "commandes"],
+      ["Messages", "messages"],
       ["Expéditions", "expeditions"],
       ["Paiements", "paiements"],
       ["Statistiques", "statistiques"],
@@ -622,6 +628,7 @@ export const nav: Record<Role, { label: string; items: [string, string][] }> = {
       ["Mes produits", "mes-produits"],
       ["Ma boutique", "ma-boutique"],
       ["Commandes", "commandes"],
+      ["Messages", "messages"],
       ["Clients", "clients"],
       ["Finances", "finances"],
       ["Marketing", "marketing"],
@@ -634,6 +641,7 @@ export const nav: Record<Role, { label: string; items: [string, string][] }> = {
       ["Vue d’ensemble", "dashboard"],
       ["Tous les produits", "produits"],
       ["Mes commandes", "commandes"],
+      ["Messages", "messages"],
       ["Mes favoris", "favoris"],
       ["Sites", "sites"],
       ["Mes adresses", "adresses"],
@@ -647,6 +655,7 @@ export const nav: Record<Role, { label: string; items: [string, string][] }> = {
       ["Vue d’ensemble", "dashboard"],
       ["Missions disponibles", "missions"],
       ["Mes livraisons", "livraisons"],
+      ["Messages", "messages"],
       ["Historique", "historique"],
       ["Mes revenus", "revenus"],
       ["Mon profil", "profil"],
@@ -661,6 +670,7 @@ export const nav: Record<Role, { label: string; items: [string, string][] }> = {
       ["Commissions", "commissions"],
       ["Statistiques", "statistiques"],
       ["Paiements", "paiements"],
+      ["Messages", "messages"],
     ],
   },
 };
@@ -759,8 +769,38 @@ export interface AffiliateCommission {
   amount: number;
   status: "en_attente" | "disponible" | "payee";
   period: string;
+}
+export type MessageType = "text" | "order_request" | "order_confirmation" | "delivery_request" | "location_request" | "delivery_confirmation" | "system";
+export type MessageStatus = "sent" | "delivered" | "read";
+export interface Message {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: Role;
+  receiverId: string;
+  receiverName: string;
+  receiverRole: Role;
+  content: string;
+  type: MessageType;
+  status: MessageStatus;
+  orderId?: string;
+  location?: { lat: number; lng: number; address: string };
   createdAt: string;
-  paidAt?: string;
+  readAt?: string;
+}
+export interface Conversation {
+  id: string;
+  participants: {
+    id: string;
+    name: string;
+    role: Role;
+  }[];
+  orderId?: string;
+  lastMessage?: Message;
+  unreadCount: number;
+  createdAt: string;
+  updatedAt: string;
 }
 export interface AffiliateAccessPayment {
   id: string;

@@ -38,6 +38,9 @@ export default function EscrowDashboard({
     const totalPaidToSellers = distributions
       .filter((d) => d.beneficiaryType === "vendeur" && d.status === "termine")
       .reduce((sum, d) => sum + d.amount, 0);
+    const totalPaidToDeliveryDrivers = distributions
+      .filter((d) => d.beneficiaryType === "livreur" && d.status === "termine")
+      .reduce((sum, d) => sum + d.amount, 0);
     const totalNexoraCommission = escrowAccounts.reduce(
       (sum, e) => sum + e.nexoraCommission,
       0,
@@ -61,6 +64,7 @@ export default function EscrowDashboard({
       totalAvailable,
       totalPaidToSuppliers,
       totalPaidToSellers,
+      totalPaidToDeliveryDrivers,
       totalNexoraCommission,
       pendingDistributions,
       completedDistributions,
@@ -106,6 +110,13 @@ export default function EscrowDashboard({
       color: "#2563eb",
     },
     {
+      label: "Total versé aux livreurs",
+      value: `${summary.totalPaidToDeliveryDrivers.toLocaleString("fr-FR")} FCFA`,
+      change: `${distributions.filter((d) => d.beneficiaryType === "livreur" && d.status === "termine").length} paiements`,
+      icon: TrendingUp,
+      color: "#2563eb",
+    },
+    {
       label: "Commissions NEXORA",
       value: `${summary.totalNexoraCommission.toLocaleString("fr-FR")} FCFA`,
       change: "Revenus plateforme",
@@ -146,8 +157,10 @@ export default function EscrowDashboard({
     { label: "Voir les fonds bloqués", section: "fonds-bloques" },
     { label: "Commandes à distribuer", section: "commandes-distribuer" },
     { label: "Distributions en attente", section: "distributions-attente" },
+    { label: "Paiement direct", section: "paiement-direct" },
     { label: "Paiements fournisseurs", section: "paiements-fournisseurs" },
     { label: "Paiements vendeurs", section: "paiements-vendeurs" },
+    { label: "Paiements livreurs", section: "paiements-livreurs" },
     { label: "Historique des distributions", section: "historique-distributions" },
     { label: "Litiges et remboursements", section: "litiges-remboursements" },
   ];

@@ -32,12 +32,14 @@ export function validateEligibilityForDistribution(escrowAccount: EscrowAccount)
 
 export function validatePaymentAmount(
   escrowAccount: EscrowAccount,
-  beneficiaryType: "fournisseur" | "vendeur",
+  beneficiaryType: "fournisseur" | "vendeur" | "livreur",
   amount: number,
 ): ValidationResult {
   const expectedAmount = beneficiaryType === "fournisseur"
     ? escrowAccount.supplierAmount
-    : escrowAccount.sellerAmount;
+    : beneficiaryType === "vendeur"
+    ? escrowAccount.sellerAmount
+    : escrowAccount.deliveryDriverAmount || 0;
 
   if (amount <= 0) {
     return {
@@ -58,7 +60,7 @@ export function validatePaymentAmount(
 
 export function validateNoDoublePayment(
   escrowAccount: EscrowAccount,
-  beneficiaryType: "fournisseur" | "vendeur",
+  beneficiaryType: "fournisseur" | "vendeur" | "livreur",
   existingDistributions: Distribution[],
 ): ValidationResult {
   const existingPayments = existingDistributions.filter(
@@ -71,7 +73,9 @@ export function validateNoDoublePayment(
 
   const expectedAmount = beneficiaryType === "fournisseur"
     ? escrowAccount.supplierAmount
-    : escrowAccount.sellerAmount;
+    : beneficiaryType === "vendeur"
+    ? escrowAccount.sellerAmount
+    : escrowAccount.deliveryDriverAmount || 0;
 
   if (alreadyPaid >= expectedAmount) {
     return {
@@ -137,8 +141,12 @@ export function validateDistributionComplete(
     .filter((d) => d.orderId === escrowAccount.orderId && d.beneficiaryType === "vendeur" && d.status === "termine")
     .reduce((sum, d) => sum + d.amount, 0);
 
-  const totalPaid = supplierPaid + sellerPaid;
-  const totalDue = escrowAccount.supplierAmount + escrowAccount.sellerAmount;
+  const deliveryDriverPaid = distributions
+    .filter((d) => d.orderId === escrowAccount.orderId && d.beneficiaryType === "livreur" && d.status === "termine")
+    .reduce((sum, d) => sum + d.amount, 0);
+
+  const totalPaid = supplierPaid + sellerPaid + deliveryDriverPaid;
+  const totalDue = escrowAccount.supplierAmount + escrowAccount.sellerAmount + (escrowAccount.deliveryDriverAmount || 0);
 
   if (totalPaid >= totalDue) {
     return { valid: true };
@@ -152,20 +160,24 @@ export function validateDistributionComplete(
 
 export function calculateRemainingBalance(
   escrowAccount: EscrowAccount,
-  beneficiaryType: "fournisseur" | "vendeur",
+  beneficiaryType: "fournisseur" | "vendeur" | "livreur",
   distributions: Distribution[],
 ): number {
   const paid = distributions
     .filter((d) => d.orderId === escrowAccount.orderId && d.beneficiaryType === beneficiaryType && d.status === "termine")
     .reduce((sum, d) => sum + d.amount, 0);
 
-  const due = beneficiaryType === "fournisseur" ? escrowAccount.supplierAmount : escrowAccount.sellerAmount;
+  const due = beneficiaryType === "fournisseur"
+    ? escrowAccount.supplierAmount
+    : beneficiaryType === "vendeur"
+    ? escrowAccount.sellerAmount
+    : escrowAccount.deliveryDriverAmount || 0;
   return due - paid;
 }
 
 export function validateBeforeProcessingPayment(
   escrowAccount: EscrowAccount,
-  beneficiaryType: "fournisseur" | "vendeur",
+  beneficiaryType: "fournisseur" | "vendeur" | "livreur",
   amount: number,
   method: PayoutMethod,
   accountDetails: string,

@@ -10,7 +10,7 @@ interface DistributionDetailModalProps {
   onClose: () => void;
   onProcessPayment: (request: {
     orderId: string;
-    beneficiaryType: "fournisseur" | "vendeur";
+    beneficiaryType: "fournisseur" | "vendeur" | "livreur";
     amount: number;
     method: PayoutMethod;
     accountDetails: string;
@@ -32,11 +32,14 @@ export default function DistributionDetailModal({
   const orderDistributions = distributions.filter((d) => d.orderId === escrowAccount.orderId);
   const supplierDistribution = orderDistributions.find((d) => d.beneficiaryType === "fournisseur");
   const sellerDistribution = orderDistributions.find((d) => d.beneficiaryType === "vendeur");
+  const deliveryDriverDistribution = orderDistributions.find((d) => d.beneficiaryType === "livreur");
 
   const supplierPaid = supplierDistribution?.status === "termine";
   const sellerPaid = sellerDistribution?.status === "termine";
+  const deliveryDriverPaid = deliveryDriverDistribution?.status === "termine";
   const supplierInProcess = supplierDistribution?.status === "en_cours";
   const sellerInProcess = sellerDistribution?.status === "en_cours";
+  const deliveryDriverInProcess = deliveryDriverDistribution?.status === "en_cours";
 
   const handleSupplierPayment = () => {
     if (!accountDetails.trim()) {
@@ -74,6 +77,31 @@ export default function DistributionDetailModal({
       orderId: escrowAccount.orderId,
       beneficiaryType: "vendeur",
       amount: escrowAccount.sellerAmount,
+      method: paymentMethod,
+      accountDetails,
+    });
+    setAccountDetails("");
+  };
+
+  const handleDeliveryDriverPayment = () => {
+    if (!accountDetails.trim()) {
+      alert("Veuillez renseigner les coordonnées de paiement.");
+      return;
+    }
+    if (!escrowAccount.deliveryDriverAmount) {
+      alert("Aucun montant à payer au livreur pour cette commande.");
+      return;
+    }
+    if (
+      !confirm(
+        `Confirmer le paiement de ${escrowAccount.deliveryDriverAmount.toLocaleString("fr-FR")} FCFA au livreur ${escrowAccount.deliveryDriverName} ?`
+      )
+    )
+      return;
+    onProcessPayment({
+      orderId: escrowAccount.orderId,
+      beneficiaryType: "livreur",
+      amount: escrowAccount.deliveryDriverAmount,
       method: paymentMethod,
       accountDetails,
     });
@@ -348,6 +376,100 @@ export default function DistributionDetailModal({
             </div>
           </div>
 
+          {escrowAccount.deliveryDriverId && (
+            <div className="panel">
+              <div className="panel-head">
+                <h3>Distribution livreur</h3>
+                {deliveryDriverPaid ? (
+                  <span className="status success"><CheckCircle size={14} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }} /> Payé</span>
+                ) : deliveryDriverInProcess ? (
+                  <span className="status info"><Clock size={14} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }} /> En cours</span>
+                ) : (
+                  <span className="status warning"><Clock size={14} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }} /> En attente</span>
+                )}
+              </div>
+              <div className="panel-body">
+                <div style={{ marginBottom: "12px", padding: "10px", background: "#fef3c7", borderRadius: "6px", border: "1px solid #fcd34d", fontSize: "11px", color: "#92400e" }}>
+                  <Wallet size={12} style={{ display: "inline", verticalAlign: "middle", marginRight: "6px" }} />
+                  Transfert depuis le compte NEXORA vers le compte du livreur
+                </div>
+                <div style={{ display: "grid", gap: "8px", fontSize: "12px", marginBottom: "16px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span className="muted">Identité du livreur</span>
+                    <strong>{escrowAccount.deliveryDriverName}</strong>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span className="muted">Montant à transférer</span>
+                    <strong style={{ color: "#dc2626" }}>{(escrowAccount.deliveryDriverAmount || 0).toLocaleString("fr-FR")} FCFA</strong>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span className="muted">Montant déjà transféré</span>
+                    <strong>{deliveryDriverDistribution?.amount.toLocaleString("fr-FR") || "0"} FCFA</strong>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span className="muted">Solde à transférer</span>
+                    <strong style={{ color: "#dc2626" }}>{((escrowAccount.deliveryDriverAmount || 0) - (deliveryDriverDistribution?.amount || 0)).toLocaleString("fr-FR")} FCFA</strong>
+                  </div>
+                  {deliveryDriverDistribution && (
+                    <>
+                      <div style={{ display: "flex", justifyContent: "space-between" }}>
+                        <span className="muted">Moyen de transfert</span>
+                        <strong>{deliveryDriverDistribution.method}</strong>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between" }}>
+                        <span className="muted">Référence de transfert</span>
+                        <strong>{deliveryDriverDistribution.reference || "—"}</strong>
+                      </div>
+                    </>
+                  )}
+                </div>
+                {!deliveryDriverPaid && !deliveryDriverInProcess && escrowAccount.deliveryDriverAmount && (
+                  <div style={{ borderTop: "1px solid #edf0f4", paddingTop: "12px" }}>
+                    <div className="field" style={{ marginBottom: "10px" }}>
+                      <label style={{ fontSize: "11px" }}>Moyen de transfert vers le livreur</label>
+                      <select
+                        className="select"
+                        value={paymentMethod}
+                        onChange={(e) => setPaymentMethod(e.target.value as PayoutMethod)}
+                      >
+                        <option value="mobile_money">Mobile Money</option>
+                        <option value="wave">Wave</option>
+                        <option value="moov_money">Moov Money</option>
+                        <option value="orange_money">Orange Money</option>
+                        <option value="flooz">Flooz</option>
+                        <option value="virement_bancaire">Virement bancaire</option>
+                      </select>
+                    </div>
+                    <div className="field" style={{ marginBottom: "10px" }}>
+                      <label style={{ fontSize: "11px" }}>Coordonnées du compte livreur (numéro de téléphone / RIB)</label>
+                      <input
+                        className="input"
+                        placeholder="+229 XX XX XX XX XX"
+                        value={accountDetails}
+                        onChange={(e) => setAccountDetails(e.target.value)}
+                      />
+                    </div>
+                    <button
+                      className="btn btn-primary"
+                      style={{ width: "100%" }}
+                      onClick={handleDeliveryDriverPayment}
+                      disabled={escrowAccount.status !== "eligible_distribution"}
+                    >
+                      <Wallet size={14} style={{ display: "inline", verticalAlign: "middle", marginRight: "6px" }} />
+                      Transférer au livreur
+                    </button>
+                    {escrowAccount.status !== "eligible_distribution" && (
+                      <p className="muted" style={{ fontSize: "10px", marginTop: "8px", color: "#dc2626" }}>
+                        <AlertTriangle size={12} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }} />
+                        La commande n'est pas encore éligible à la distribution
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="panel">
             <div className="panel-head">
               <h3>Historique des montants déclarés</h3>
@@ -372,7 +494,7 @@ export default function DistributionDetailModal({
                 </div>
                 <div style={{ padding: "10px", background: "#f8fafc", borderRadius: "6px" }}>
                   <span className="muted">Montant distribué</span>
-                  <strong>{(supplierDistribution?.amount || 0 + sellerDistribution?.amount || 0).toLocaleString("fr-FR")} FCFA</strong>
+                  <strong>{((supplierDistribution?.amount || 0) + (sellerDistribution?.amount || 0)).toLocaleString("fr-FR")} FCFA</strong>
                 </div>
                 <div style={{ padding: "10px", background: "#f8fafc", borderRadius: "6px" }}>
                   <span className="muted">Solde restant</span>

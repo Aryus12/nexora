@@ -30,9 +30,10 @@ import {
   Trash2,
   X,
   ArrowUpDown,
+  MessageSquare,
 } from "lucide-react";
 import Brand from "./Brand";
-import { nav, roles, Role, sites, products, Product, OrderStatus } from "@/lib/data";
+import { nav, roles, Role, sites, products, Product, OrderStatus, AffiliateSite, AffiliateSiteStatus } from "@/lib/data";
 import { useApp } from "./Providers";
 import ProductCard from "./ProductCard";
 import ProductDetailModal from "./ProductDetailModal";
@@ -59,6 +60,8 @@ import OrdersToDistribute from "./OrdersToDistribute";
 import DistributionDetailModal from "./DistributionDetailModal";
 import DistributionHistory from "./DistributionHistory";
 import DisputesRefunds from "./DisputesRefunds";
+import DirectPayment from "./DirectPayment";
+import Messaging from "./Messaging";
 import {
   validateBeforeProcessingPayment,
   FinancialSecurityError,
@@ -87,6 +90,7 @@ const icons: any = {
   mesSites: Store,
   "distribution-gains": Wallet,
   affiliation: Store,
+  messages: MessageSquare,
 };
 const titles: Record<string, string> = {
   dashboard: "Vue d’ensemble",
@@ -109,6 +113,7 @@ const titles: Record<string, string> = {
   marketing: "Marketing",
   revenus: "Mes revenus",
   "distribution-gains": "Distribution des gains",
+  messages: "Messages",
 };
 const statsByRole: any = {
   admin: [
@@ -547,7 +552,7 @@ export default function Workspace({
   };
   const handleProcessPayment = (request: {
     orderId: string;
-    beneficiaryType: "fournisseur" | "vendeur";
+    beneficiaryType: "fournisseur" | "vendeur" | "livreur";
     amount: number;
     method: any;
     accountDetails: string;
@@ -586,15 +591,19 @@ export default function Workspace({
       orderId: request.orderId,
       beneficiaryId: request.beneficiaryType === "fournisseur"
         ? escrowAccount.supplierId
-        : escrowAccount.sellerId,
+        : request.beneficiaryType === "vendeur"
+        ? escrowAccount.sellerId
+        : escrowAccount.deliveryDriverId || "LIV-UNKNOWN",
       beneficiaryName: request.beneficiaryType === "fournisseur"
         ? escrowAccount.supplierName
-        : escrowAccount.sellerName,
+        : request.beneficiaryType === "vendeur"
+        ? escrowAccount.sellerName
+        : escrowAccount.deliveryDriverName || "Livreur inconnu",
       beneficiaryType: request.beneficiaryType,
       amount: request.amount,
       method: request.method,
       accountDetails: request.accountDetails,
-      status: "en_cours",
+      status: "en_cours" as const,
       reference: `REF-${Date.now()}`,
       initiatedBy: session?.name || "Admin",
       initiatedAt: new Date().toISOString(),
@@ -607,6 +616,99 @@ export default function Workspace({
     });
     toast("Transfert initié avec succès depuis le compte NEXORA. Référence: " + newDistribution.reference);
     setDistributionModalOpen(false);
+  };
+
+  const handleProcessDirectPayment = (payment: {
+    beneficiaryId: string;
+    beneficiaryName: string;
+    beneficiaryType: "fournisseur" | "vendeur" | "livreur";
+    amount: number;
+    method: any;
+    accountDetails: string;
+  }) => {
+    const auditLog = createFinancialAuditLog(
+      "DIRECT_PAYMENT",
+      "DIRECT",
+      payment.amount,
+      payment.beneficiaryType,
+      session?.name || "Admin",
+      `Paiement direct, Méthode: ${payment.method}, Compte bénéficiaire: ${payment.accountDetails.substring(0, 3)}***`,
+    );
+
+    const newDistribution = {
+      id: `DIST-${Date.now()}`,
+      orderId: "DIRECT",
+      beneficiaryId: payment.beneficiaryId,
+      beneficiaryName: payment.beneficiaryName,
+      beneficiaryType: payment.beneficiaryType,
+      amount: payment.amount,
+      method: payment.method,
+      accountDetails: payment.accountDetails,
+      status: "en_cours" as const,
+      reference: `REF-DIRECT-${Date.now()}`,
+      initiatedBy: session?.name || "Admin",
+      initiatedAt: new Date().toISOString(),
+      auditLog,
+    };
+
+    setState({
+      ...state,
+      distributions: [newDistribution, ...state.distributions],
+    });
+    toast(`Paiement direct de ${payment.amount.toLocaleString("fr-FR")} FCFA envoyé à ${payment.beneficiaryName}. Référence: ${newDistribution.reference}`);
+  };
+
+  const handleSendMessage = (message: {
+    conversationId: string;
+    receiverId: string;
+    content: string;
+    type: any;
+    orderId?: string;
+    location?: { lat: number; lng: number; address: string };
+  }) => {
+    const receiver = state.users.find((u: any) => u.id === message.receiverId);
+    if (!receiver) return;
+
+    const newMessage = {
+      id: `MSG-${Date.now()}`,
+      conversationId: message.conversationId,
+      senderId: session?.id || "",
+      senderName: session?.name || "Utilisateur",
+      senderRole: session?.role || "client",
+      receiverId: message.receiverId,
+      receiverName: receiver.name,
+      receiverRole: receiver.role,
+      content: message.content,
+      type: message.type,
+      status: "sent" as const,
+      orderId: message.orderId,
+      location: message.location,
+      createdAt: new Date().toISOString(),
+    };
+
+    setState({
+      ...state,
+      messages: [newMessage, ...state.messages],
+      conversations: state.conversations.map((c: any) =>
+        c.id === message.conversationId
+          ? { ...c, lastMessage: newMessage, updatedAt: new Date().toISOString() }
+          : c
+      ),
+    });
+  };
+
+  const handleMarkAsRead = (conversationId: string) => {
+    setState({
+      ...state,
+      conversations: state.conversations.map((c: any) =>
+        c.id === conversationId ? { ...c, unreadCount: 0 } : c
+      ),
+      messages: state.messages.map((m: any) =>
+        m.conversationId === conversationId && m.receiverId === session?.id
+          ? { ...m, status: "read", readAt: new Date().toISOString() }
+          : m
+      ),
+    });
   };
   const handleResolveDispute = (disputeId: string, resolution: string, refundAmount?: number) => {
     const next = {
@@ -628,9 +730,16 @@ export default function Workspace({
     setState(next);
     toast("Litige résolu avec succès.");
   };
-  const handleSaveAffiliateSite = (siteData: Omit<AffiliateSite, "id" | "createdAt" | "updatedAt">) => {
+  const handleSaveAffiliateSite = (siteData: Partial<AffiliateSite> & Pick<AffiliateSite, "name" | "category" | "description" | "accessType" | "maxProducts" | "products">) => {
+    const slug = siteData.name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
     const newSite: AffiliateSite = {
       ...siteData,
+      slug,
+      coverImage: siteData.coverImage || undefined,
+      logo: siteData.logo || undefined,
+      accessFee: siteData.accessFee || 0,
+      status: siteData.status || "brouillon",
+      createdBy: session?.name || "Admin",
       id: `ASITE-${Date.now()}`,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -646,7 +755,7 @@ export default function Workspace({
       ...state,
       affiliateSites: state.affiliateSites.map((s: AffiliateSite) =>
         s.id === siteId
-          ? { ...s, status: s.status === "publie" ? "desactive" : "publie", updatedAt: new Date().toISOString() }
+          ? { ...s, status: s.status === "publie" ? "desactive" : "publie" as AffiliateSiteStatus, updatedAt: new Date().toISOString() }
           : s,
       ),
     };
@@ -670,7 +779,7 @@ export default function Workspace({
       siteId,
       affiliateId: session?.id || "",
       affiliateName: session?.name || "Affilié",
-      status: "active",
+      status: "active" as const,
       accessDate: new Date().toISOString(),
       paymentReference: `TRX-${Date.now()}`,
       paymentAmount: amount,
@@ -714,7 +823,7 @@ export default function Workspace({
       productId,
       productName,
       link: `nexora.demo/ref/${session?.id}/${productId}`,
-      status: "actif",
+      status: "actif" as const,
       clicks: 0,
       conversions: 0,
       commissionEarned: 0,
@@ -964,6 +1073,21 @@ export default function Workspace({
                     <ClientNotifications />
                   ) : section === "sites" && role === "client" ? (
                     <ClientSites />
+                  ) : section === "messages" ? (
+                    <Messaging
+                      conversations={state.conversations.filter((c: any) =>
+                        c.participants.some((p: any) => p.id === session?.id)
+                      )}
+                      messages={state.messages}
+                      currentUserId={session?.id || ""}
+                      currentUserRole={session?.role || "client"}
+                      currentUserName={session?.name || "Utilisateur"}
+                      onSendMessage={handleSendMessage}
+                      onMarkAsRead={handleMarkAsRead}
+                      orders={state.orders.filter((o: any) =>
+                        o.customerId === session?.id || o.sellerId === session?.id
+                      )}
+                    />
                   ) : section === "profil" || section === "adresses" ? (
                     <div className="panel">
                       <div className="panel-head">
@@ -1128,81 +1252,215 @@ export default function Workspace({
                         )}
                       </div>
                     </div>
-                  ) : [
-                      "statistiques",
-                      "finances",
-                      "revenus",
-                      "historique",
-                      "signalements",
-                      "sites-affiliation",
-                    ].includes(section) ? (
+                  ) : section === "statistiques" && role === "fournisseur" ? (
                     <div className="content-grid">
                       <div className="panel">
                         <div className="panel-head">
-                          <h3>{title} · évolution sur 6 mois</h3>
-                          <span className="status info">Données simulées</span>
+                          <h3>Statistiques fournisseur</h3>
                         </div>
                         <div className="panel-body">
-                          <div
-                            style={{
-                              display: "flex",
-                              alignItems: "end",
-                              gap: 10,
-                              height: 180,
-                            }}
-                          >
-                            {[
-                              32, 48, 42, 64, 55, 72, 60, 84, 70, 92, 78, 100,
-                            ].map((v, i) => (
-                              <div
-                                key={i}
-                                style={{
-                                  flex: 1,
-                                  background: i === 11 ? "#2563eb" : "#dbe6f6",
-                                  height: `${v}%`,
-                                  borderRadius: "4px 4px 0 0",
-                                }}
-                              />
-                            ))}
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Produits publiés</span>
+                              <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>{state.products.filter((p: any) => p.supplier === state.session?.name).length}</strong>
+                            </div>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Commandes reçues</span>
+                              <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>{state.orders.filter((o: any) => o.items?.some((i: any) => state.products.find((p: any) => p.id === i.productId)?.supplier === state.session?.name)).length}</strong>
+                            </div>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Revenus estimés</span>
+                              <strong style={{ fontSize: "20px", color: "#16a34a", display: "block" }}>{state.orders.filter((o: any) => o.items?.some((i: any) => state.products.find((p: any) => p.id === i.productId)?.supplier === state.session?.name)).reduce((sum: number, o: any) => sum + o.totalCost, 0).toLocaleString("fr-FR")} FCFA</strong>
+                            </div>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Stock total</span>
+                              <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>{state.products.filter((p: any) => p.supplier === state.session?.name).reduce((sum: number, p: any) => sum + p.stock, 0)}</strong>
+                            </div>
                           </div>
-                          <div
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              fontSize: 10,
-                              color: "#8a96a6",
-                              marginTop: 9,
-                            }}
-                          >
-                            <span>Juin</span>
-                            <span>Juillet</span>
-                            <span>Août</span>
-                            <span>Sept.</span>
-                            <span>Oct.</span>
-                            <span>Nov.</span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : section === "statistiques" && role === "vendeur" ? (
+                    <div className="content-grid">
+                      <div className="panel">
+                        <div className="panel-head">
+                          <h3>Statistiques vendeur</h3>
+                        </div>
+                        <div className="panel-body">
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Produits importés</span>
+                              <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>{state.importedProducts.length}</strong>
+                            </div>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Commandes reçues</span>
+                              <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>{state.orders.filter((o: any) => o.sellerId === state.session?.id).length}</strong>
+                            </div>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Chiffre d'affaires</span>
+                              <strong style={{ fontSize: "20px", color: "#16a34a", display: "block" }}>{state.orders.filter((o: any) => o.sellerId === state.session?.id).reduce((sum: number, o: any) => sum + o.totalAmount, 0).toLocaleString("fr-FR")} FCFA</strong>
+                            </div>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Marge totale</span>
+                              <strong style={{ fontSize: "20px", color: "#16a34a", display: "block" }}>{state.orders.filter((o: any) => o.sellerId === state.session?.id).reduce((sum: number, o: any) => sum + o.margin, 0).toLocaleString("fr-FR")} FCFA</strong>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ) : section === "finances" && role === "vendeur" ? (
+                    <div className="content-grid">
+                      <div className="panel">
+                        <div className="panel-head">
+                          <h3>Finances vendeur</h3>
+                        </div>
+                        <div className="panel-body">
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Solde disponible</span>
+                              <strong style={{ fontSize: "20px", color: "#16a34a", display: "block" }}>{state.distributions.filter((d: any) => d.beneficiaryId === state.session?.id && d.beneficiaryType === "vendeur" && d.status === "termine").reduce((sum: number, d: any) => sum + d.amount, 0).toLocaleString("fr-FR")} FCFA</strong>
+                            </div>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>En attente de distribution</span>
+                              <strong style={{ fontSize: "20px", color: "#f59e0b", display: "block" }}>{state.escrowAccounts.filter((e: any) => e.sellerId === state.session?.id && e.status === "eligible_distribution").reduce((sum: number, e: any) => sum + e.sellerAmount, 0).toLocaleString("fr-FR")} FCFA</strong>
+                            </div>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Total distribué</span>
+                              <strong style={{ fontSize: "20px", color: "#64748b", display: "block" }}>{state.distributions.filter((d: any) => d.beneficiaryId === state.session?.id && d.beneficiaryType === "vendeur" && d.status === "termine").reduce((sum: number, d: any) => sum + d.amount, 0).toLocaleString("fr-FR")} FCFA</strong>
+                            </div>
                           </div>
                         </div>
                       </div>
                       <div className="panel">
                         <div className="panel-head">
-                          <h3>Indicateurs clés</h3>
+                          <h3>Historique des paiements</h3>
                         </div>
                         <div className="panel-body">
-                          <div className="stat-card">
-                            <span>Volume sur la période</span>
-                            <strong>1 284 500 FCFA</strong>
-                            <span className="stat-change">
-                              +12,8% par rapport à la période précédente
-                            </span>
-                          </div>
-                          <div className="stat-card" style={{ marginTop: 12 }}>
-                            <span>Opérations enregistrées</span>
-                            <strong>186</strong>
-                            <span className="stat-change">
-                              Données locales de démonstration
-                            </span>
+                          {state.distributions.filter((d: any) => d.beneficiaryId === state.session?.id && d.beneficiaryType === "vendeur").length > 0 ? (
+                            <div style={{ display: "grid", gap: "8px" }}>
+                              {state.distributions.filter((d: any) => d.beneficiaryId === state.session?.id && d.beneficiaryType === "vendeur").slice(0, 5).map((dist: any) => (
+                                <div key={dist.id} style={{ display: "flex", justifyContent: "space-between", padding: "10px", background: "#f8fafc", borderRadius: "6px", fontSize: "12px" }}>
+                                  <div>
+                                    <strong>{dist.id}</strong>
+                                    <span className="muted"> - {dist.orderId}</span>
+                                  </div>
+                                  <div style={{ textAlign: "right" }}>
+                                    <strong>{dist.amount.toLocaleString("fr-FR")} FCFA</strong>
+                                    <span className={`status ${dist.status === "termine" ? "success" : "warning"}`}>{dist.status}</span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="empty-state">
+                              <span>Aucun paiement enregistré</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ) : section === "revenus" && role === "livreur" ? (
+                    <div className="content-grid">
+                      <div className="panel">
+                        <div className="panel-head">
+                          <h3>Revenus livreur</h3>
+                        </div>
+                        <div className="panel-body">
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Missions complétées</span>
+                              <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>{state.missions.filter((m: any) => m.status === "Terminée").length}</strong>
+                            </div>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Revenus totaux</span>
+                              <strong style={{ fontSize: "20px", color: "#16a34a", display: "block" }}>{(state.missions.filter((m: any) => m.status === "Terminée").length * 1500).toLocaleString("fr-FR")} FCFA</strong>
+                            </div>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Missions disponibles</span>
+                              <strong style={{ fontSize: "20px", color: "#f59e0b", display: "block" }}>{state.missions.filter((m: any) => m.status === "Disponible").length}</strong>
+                            </div>
                           </div>
                         </div>
+                      </div>
+                    </div>
+                  ) : section === "historique" && role === "livreur" ? (
+                    <div className="panel">
+                      <div className="panel-head">
+                        <h3>Historique des livraisons</h3>
+                      </div>
+                      <div className="panel-body">
+                        <div className="table-wrap">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>Mission</th>
+                                <th>Commande</th>
+                                <th>Itinéraire</th>
+                                <th>Statut</th>
+                                <th>Date</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {state.missions.map((mission: any) => (
+                                <tr key={mission.id}>
+                                  <td><strong>{mission.id}</strong></td>
+                                  <td>{mission.order}</td>
+                                  <td>{mission.pickup} → {mission.drop}</td>
+                                  <td><span className={`status ${mission.status === "Terminée" ? "success" : mission.status === "Disponible" ? "warning" : "info"}`}>{mission.status}</span></td>
+                                  <td>{new Date().toLocaleDateString("fr-FR")}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </div>
+                  ) : section === "statistiques" && role === "affilie" ? (
+                    <div className="content-grid">
+                      <div className="panel">
+                        <div className="panel-head">
+                          <h3>Statistiques affilié</h3>
+                        </div>
+                        <div className="panel-body">
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Sites accessibles</span>
+                              <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>{state.ownedSites.length}</strong>
+                            </div>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Liens générés</span>
+                              <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>{state.affiliateLinks.filter((l: any) => l.affiliateId === state.session?.id).length}</strong>
+                            </div>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Clics totaux</span>
+                              <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>{state.affiliateLinks.filter((l: any) => l.affiliateId === state.session?.id).reduce((sum: number, l: any) => sum + l.clicks, 0)}</strong>
+                            </div>
+                            <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                              <span className="muted" style={{ fontSize: "11px" }}>Commissions disponibles</span>
+                              <strong style={{ fontSize: "20px", color: "#16a34a", display: "block" }}>{state.affiliateCommissions.filter((c: any) => c.affiliateId === state.session?.id && c.status === "disponible").reduce((sum: number, c: any) => sum + c.amount, 0).toLocaleString("fr-FR")} FCFA</strong>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ) : section === "signalements" && role === "admin" ? (
+                    <div className="panel">
+                      <div className="panel-head">
+                        <h3>Signalements</h3>
+                      </div>
+                      <div className="panel-body">
+                        <div className="empty-state">
+                          <span>Aucun signalement enregistré pour le moment</span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : section === "sites-affiliation" && role === "admin" ? (
+                    <div className="panel">
+                      <div className="panel-head">
+                        <h3>Sites d'affiliation</h3>
+                      </div>
+                      <div className="panel-body">
+                        <p className="muted">Cette section est gérée via la page "Affiliation" → "Sites d'affiliation"</p>
                       </div>
                     </div>
                   ) : section === "distribution-gains" ? (
@@ -1213,8 +1471,10 @@ export default function Workspace({
                           { id: "fonds-bloques", label: "Fonds bloqués" },
                           { id: "commandes-distribuer", label: "Commandes à distribuer" },
                           { id: "distributions-attente", label: "Distributions en attente" },
+                          { id: "paiement-direct", label: "Paiement direct" },
                           { id: "paiements-fournisseurs", label: "Paiements fournisseurs" },
                           { id: "paiements-vendeurs", label: "Paiements vendeurs" },
+                          { id: "paiements-livreurs", label: "Paiements livreurs" },
                           { id: "historique-distributions", label: "Historique" },
                           { id: "litiges-remboursements", label: "Litiges" },
                         ].map((sub) => (
@@ -1248,6 +1508,19 @@ export default function Workspace({
                         />
                       ) : distributionSubSection === "historique-distributions" ? (
                         <DistributionHistory distributions={state.distributions} />
+                      ) : distributionSubSection === "distributions-attente" ? (
+                        <DistributionHistory distributions={state.distributions.filter((d: any) => d.status === "en_attente" || d.status === "en_cours")} />
+                      ) : distributionSubSection === "paiements-fournisseurs" ? (
+                        <DistributionHistory distributions={state.distributions.filter((d: any) => d.beneficiaryType === "fournisseur")} />
+                      ) : distributionSubSection === "paiements-vendeurs" ? (
+                        <DistributionHistory distributions={state.distributions.filter((d: any) => d.beneficiaryType === "vendeur")} />
+                      ) : distributionSubSection === "paiements-livreurs" ? (
+                        <DistributionHistory distributions={state.distributions.filter((d: any) => d.beneficiaryType === "livreur")} />
+                      ) : distributionSubSection === "paiement-direct" ? (
+                        <DirectPayment
+                          users={state.users}
+                          onProcessDirectPayment={handleProcessDirectPayment}
+                        />
                       ) : distributionSubSection === "litiges-remboursements" ? (
                         <DisputesRefunds
                           disputes={state.disputes}
@@ -1294,6 +1567,277 @@ export default function Workspace({
                               <button className="btn btn-primary btn-sm" onClick={() => setSiteBuilderOpen(true)}>
                                 Créer un nouveau site
                               </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : affiliateSubSection === "vue-generale" ? (
+                        <div className="content-grid">
+                          <div className="panel">
+                            <div className="panel-head">
+                              <h3>Vue générale - Affiliation</h3>
+                            </div>
+                            <div className="panel-body">
+                              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
+                                <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                                  <span className="muted" style={{ fontSize: "11px" }}>Sites actifs</span>
+                                  <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>{state.affiliateSites.filter((s: any) => s.status === "publie").length}</strong>
+                                </div>
+                                <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                                  <span className="muted" style={{ fontSize: "11px" }}>Affiliés actifs</span>
+                                  <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>{state.affiliateSiteAccess.filter((a: any) => a.status === "active").length}</strong>
+                                </div>
+                                <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                                  <span className="muted" style={{ fontSize: "11px" }}>Liens générés</span>
+                                  <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>{state.affiliateLinks.length}</strong>
+                                </div>
+                                <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                                  <span className="muted" style={{ fontSize: "11px" }}>Commissions disponibles</span>
+                                  <strong style={{ fontSize: "20px", color: "#16a34a", display: "block" }}>{state.affiliateCommissions.filter((c: any) => c.status === "disponible").reduce((sum: number, c: any) => sum + c.amount, 0).toLocaleString("fr-FR")} FCFA</strong>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="panel">
+                            <div className="panel-head">
+                              <h3>Derniers paiements d'accès</h3>
+                            </div>
+                            <div className="panel-body">
+                              {state.affiliateAccessPayments.length > 0 ? (
+                                <div style={{ display: "grid", gap: "8px" }}>
+                                  {state.affiliateAccessPayments.slice(0, 5).map((payment: any) => (
+                                    <div key={payment.id} style={{ display: "flex", justifyContent: "space-between", padding: "10px", background: "#f8fafc", borderRadius: "6px", fontSize: "12px" }}>
+                                      <div>
+                                        <strong>{payment.siteName}</strong>
+                                        <span className="muted"> par {payment.affiliateName}</span>
+                                      </div>
+                                      <div style={{ textAlign: "right" }}>
+                                        <strong>{payment.amount.toLocaleString("fr-FR")} FCFA</strong>
+                                        <span className={`status ${payment.status === "confirme" ? "success" : "warning"}`}>{payment.status}</span>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="empty-state">
+                                  <span>Aucun paiement d'accès enregistré</span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ) : affiliateSubSection === "produits" ? (
+                        <div className="panel">
+                          <div className="panel-head">
+                            <h3>Produits des sites d'affiliation</h3>
+                          </div>
+                          <div className="panel-body">
+                            <div style={{ display: "grid", gap: "12px" }}>
+                              {state.affiliateSites.map((site: any) => (
+                                <div key={site.id} style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
+                                    <strong>{site.name}</strong>
+                                    <span className="muted">{site.products.length} produits</span>
+                                  </div>
+                                  <div style={{ display: "grid", gap: "6px" }}>
+                                    {site.products.slice(0, 3).map((product: any) => (
+                                      <div key={product.id} style={{ fontSize: "11px", padding: "8px", background: "white", borderRadius: "4px" }}>
+                                        <strong>{product.name}</strong>
+                                        <span className="muted"> - {product.price.toLocaleString("fr-FR")} FCFA - Commission: {product.commissionType === "percentage" ? product.commissionValue + "%" : product.commissionValue.toLocaleString("fr-FR") + " FCFA"}</span>
+                                      </div>
+                                    ))}
+                                    {site.products.length > 3 && (
+                                      <span className="muted" style={{ fontSize: "10px" }}>+ {site.products.length - 3} autres produits</span>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ) : affiliateSubSection === "affilies" ? (
+                        <div className="panel">
+                          <div className="panel-head">
+                            <h3>Affiliés inscrits</h3>
+                          </div>
+                          <div className="panel-body">
+                            <div className="table-wrap">
+                              <table>
+                                <thead>
+                                  <tr>
+                                    <th>ID</th>
+                                    <th>Nom</th>
+                                    <th>Sites achetés</th>
+                                    <th>Liens générés</th>
+                                    <th>Commissions gagnées</th>
+                                    <th>Statut</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {state.affiliateSiteAccess.map((access: any) => (
+                                    <tr key={access.id}>
+                                      <td><strong>{access.affiliateId}</strong></td>
+                                      <td>{access.affiliateName}</td>
+                                      <td>{state.affiliateSiteAccess.filter((a: any) => a.affiliateId === access.affiliateId).length}</td>
+                                      <td>{state.affiliateLinks.filter((l: any) => l.affiliateId === access.affiliateId).length}</td>
+                                      <td>{state.affiliateCommissions.filter((c: any) => c.affiliateId === access.affiliateId).reduce((sum: number, c: any) => sum + c.amount, 0).toLocaleString("fr-FR")} FCFA</td>
+                                      <td><span className={`status ${access.status === "active" ? "success" : "warning"}`}>{access.status}</span></td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        </div>
+                      ) : affiliateSubSection === "paiements-acces" ? (
+                        <div className="panel">
+                          <div className="panel-head">
+                            <h3>Historique des paiements d'accès</h3>
+                          </div>
+                          <div className="panel-body">
+                            <div className="table-wrap">
+                              <table>
+                                <thead>
+                                  <tr>
+                                    <th>ID</th>
+                                    <th>Site</th>
+                                    <th>Affilié</th>
+                                    <th>Montant</th>
+                                    <th>Méthode</th>
+                                    <th>Référence</th>
+                                    <th>Date</th>
+                                    <th>Statut</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {state.affiliateAccessPayments.map((payment: any) => (
+                                    <tr key={payment.id}>
+                                      <td><strong>{payment.id}</strong></td>
+                                      <td>{payment.siteName}</td>
+                                      <td>{payment.affiliateName}</td>
+                                      <td>{payment.amount.toLocaleString("fr-FR")} FCFA</td>
+                                      <td>{payment.method}</td>
+                                      <td>{payment.reference || "—"}</td>
+                                      <td>{new Date(payment.initiatedAt).toLocaleDateString("fr-FR")}</td>
+                                      <td><span className={`status ${payment.status === "confirme" ? "success" : "warning"}`}>{payment.status}</span></td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        </div>
+                      ) : affiliateSubSection === "commissions" ? (
+                        <div className="panel">
+                          <div className="panel-head">
+                            <h3>Commissions des affiliés</h3>
+                          </div>
+                          <div className="panel-body">
+                            <div className="table-wrap">
+                              <table>
+                                <thead>
+                                  <tr>
+                                    <th>ID</th>
+                                    <th>Affilié</th>
+                                    <th>Site</th>
+                                    <th>Produit</th>
+                                    <th>Montant</th>
+                                    <th>Période</th>
+                                    <th>Statut</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {state.affiliateCommissions.map((commission: any) => (
+                                    <tr key={commission.id}>
+                                      <td><strong>{commission.id}</strong></td>
+                                      <td>{commission.affiliateName}</td>
+                                      <td>{commission.siteName}</td>
+                                      <td>{commission.productName}</td>
+                                      <td>{commission.amount.toLocaleString("fr-FR")} FCFA</td>
+                                      <td>{commission.period}</td>
+                                      <td><span className={`status ${commission.status === "disponible" ? "success" : commission.status === "payee" ? "muted" : "warning"}`}>{commission.status}</span></td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        </div>
+                      ) : affiliateSubSection === "statistiques" ? (
+                        <div className="content-grid">
+                          <div className="panel">
+                            <div className="panel-head">
+                              <h3>Statistiques d'affiliation</h3>
+                            </div>
+                            <div className="panel-body">
+                              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
+                                <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                                  <span className="muted" style={{ fontSize: "11px" }}>Total commissions générées</span>
+                                  <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>{state.affiliateCommissions.reduce((sum: number, c: any) => sum + c.amount, 0).toLocaleString("fr-FR")} FCFA</strong>
+                                </div>
+                                <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                                  <span className="muted" style={{ fontSize: "11px" }}>Commissions disponibles</span>
+                                  <strong style={{ fontSize: "20px", color: "#16a34a", display: "block" }}>{state.affiliateCommissions.filter((c: any) => c.status === "disponible").reduce((sum: number, c: any) => sum + c.amount, 0).toLocaleString("fr-FR")} FCFA</strong>
+                                </div>
+                                <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                                  <span className="muted" style={{ fontSize: "11px" }}>Commissions payées</span>
+                                  <strong style={{ fontSize: "20px", color: "#64748b", display: "block" }}>{state.affiliateCommissions.filter((c: any) => c.status === "payee").reduce((sum: number, c: any) => sum + c.amount, 0).toLocaleString("fr-FR")} FCFA</strong>
+                                </div>
+                                <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                                  <span className="muted" style={{ fontSize: "11px" }}>Total clics</span>
+                                  <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>{state.affiliateLinks.reduce((sum: number, l: any) => sum + l.clicks, 0)}</strong>
+                                </div>
+                                <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                                  <span className="muted" style={{ fontSize: "11px" }}>Total conversions</span>
+                                  <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>{state.affiliateLinks.reduce((sum: number, l: any) => sum + l.conversions, 0)}</strong>
+                                </div>
+                                <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e7ebf1" }}>
+                                  <span className="muted" style={{ fontSize: "11px" }}>Taux de conversion</span>
+                                  <strong style={{ fontSize: "20px", color: "#101d35", display: "block" }}>
+                                    {state.affiliateLinks.reduce((sum: number, l: any) => sum + l.clicks, 0) > 0
+                                      ? ((state.affiliateLinks.reduce((sum: number, l: any) => sum + l.conversions, 0) / state.affiliateLinks.reduce((sum: number, l: any) => sum + l.clicks, 0)) * 100).toFixed(2) + "%"
+                                      : "0%"}
+                                  </strong>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="panel">
+                            <div className="panel-head">
+                              <h3>Performance par site</h3>
+                            </div>
+                            <div className="panel-body">
+                              <div style={{ display: "grid", gap: "12px" }}>
+                                {state.affiliateSites.map((site: any) => {
+                                  const siteLinks = state.affiliateLinks.filter((l: any) => l.siteId === site.id);
+                                  const siteCommissions = state.affiliateCommissions.filter((c: any) => c.siteId === site.id);
+                                  return (
+                                    <div key={site.id} style={{ padding: "12px", background: "#f8fafc", borderRadius: "6px", border: "1px solid #e7ebf1" }}>
+                                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
+                                        <strong>{site.name}</strong>
+                                        <span className="muted">{site.products.length} produits</span>
+                                      </div>
+                                      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "8px", fontSize: "11px" }}>
+                                        <div>
+                                          <span className="muted">Clics:</span>
+                                          <strong>{siteLinks.reduce((sum: number, l: any) => sum + l.clicks, 0)}</strong>
+                                        </div>
+                                        <div>
+                                          <span className="muted">Conversions:</span>
+                                          <strong>{siteLinks.reduce((sum: number, l: any) => sum + l.conversions, 0)}</strong>
+                                        </div>
+                                        <div>
+                                          <span className="muted">Commissions:</span>
+                                          <strong>{siteCommissions.reduce((sum: number, c: any) => sum + c.amount, 0).toLocaleString("fr-FR")} FCFA</strong>
+                                        </div>
+                                        <div>
+                                          <span className="muted">Affiliés:</span>
+                                          <strong>{state.affiliateSiteAccess.filter((a: any) => a.siteId === site.id).length}</strong>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
                             </div>
                           </div>
                         </div>
